@@ -1,0 +1,443 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirGuard - live air quality</title>
+<style>
+  :root{
+    --bg:#eef1f3; --panel:#ffffff; --ink:#33383d; --sub:#6b7480;
+    --blue:#5fa8d8; --blue-dark:#3d7fab; --orange:#d97757; --orange-dark:#b85e42;
+    --safe:#2f9e44; --unsafe:#e8a33d; --hazard:#e05252;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;font-family:'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);}
+  .screen{display:none;min-height:100vh;flex-direction:column;align-items:center;padding:24px 16px;}
+  .screen.active{display:flex;}
+
+  /* ---------- Cover ---------- */
+  #cover{background:linear-gradient(160deg,var(--bg) 0%,#dceaf2 55%,#cfe4ef 100%);justify-content:center;text-align:center;position:relative;overflow:hidden;}
+  .cover-icon{width:150px;height:100px;margin-bottom:10px;}
+  #cover h1{font-size:44px;margin:0;color:var(--blue-dark);letter-spacing:1px;}
+  #cover .slogan{color:var(--sub);font-size:16px;margin:10px 0 34px;max-width:320px;}
+  .btn{border:none;border-radius:30px;padding:14px 30px;font-size:16px;font-weight:600;cursor:pointer;margin:8px;min-width:220px;}
+  .btn-orange{background:var(--orange);color:#fff;}
+  .btn-orange:active{background:var(--orange-dark);}
+  .btn-outline{background:transparent;border:2px solid var(--blue);color:var(--blue-dark);}
+  .cloud{position:absolute;opacity:0.5;}
+
+  /* Logo eagle idle animation */
+  @keyframes logoBob{0%,100%{transform:translateY(0);}50%{transform:translateY(-3px);}}
+  .logo-eagle{animation:logoBob 2s ease-in-out infinite;transform-origin:center;}
+
+  /* ---------- Shared header ---------- */
+  .top-bar{width:100%;max-width:480px;display:flex;align-items:center;margin-bottom:14px;}
+  .back-btn{background:var(--panel);border:none;border-radius:50%;width:40px;height:40px;font-size:20px;color:var(--blue-dark);cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,0.08);}
+  .top-bar h2{flex:1;text-align:center;margin:0;color:var(--ink);font-size:20px;}
+
+  /* ---------- Readings ---------- */
+  #readings{width:100%;}
+  .status-banner{width:100%;max-width:480px;text-align:center;font-size:22px;font-weight:700;padding:16px;border-radius:14px;margin-bottom:10px;color:#fff;}
+  .status-Safe{background:var(--safe);}
+  .status-Unsafe{background:var(--unsafe);}
+  .status-Hazardous{background:var(--hazard);}
+  .status-Warming{background:#6b7480;}
+  .status-Offline{background:#8e44ad;}
+
+  /* AQI hero number - the calculated CPCB AQI, separate from the 3-tier status banner above */
+  .aqi-hero{width:100%;max-width:480px;background:var(--panel);border-radius:14px;padding:16px;margin-bottom:18px;box-shadow:0 2px 8px rgba(0,0,0,0.06);display:flex;align-items:center;justify-content:space-between;}
+  .aqi-hero .aqi-num{font-size:42px;font-weight:800;}
+  .aqi-hero .aqi-meta{text-align:right;}
+  .aqi-hero .aqi-cat{font-size:16px;font-weight:700;}
+  .aqi-hero .aqi-sub{font-size:11px;color:var(--sub);margin-top:2px;}
+  .aqi-Good, .aqi-Satisfactory{color:var(--safe);}
+  .aqi-Moderate, .aqi-Poor{color:var(--unsafe);}
+  .aqi-Very-Poor, .aqi-Severe{color:var(--hazard);}
+
+  .grid{width:100%;max-width:480px;display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:8px;}
+  .card{background:var(--panel);border-radius:14px;padding:14px;box-shadow:0 2px 8px rgba(0,0,0,0.06);position:relative;}
+  .card .label{color:var(--sub);font-size:12px;}
+  .card .value{font-size:24px;font-weight:700;margin-top:4px;}
+  .tag{position:absolute;top:10px;right:10px;font-size:11px;font-weight:700;padding:3px 8px;border-radius:10px;color:#fff;}
+  .tag-Safe{background:var(--safe);}
+  .tag-Unsafe{background:var(--unsafe);}
+  .tag-Hazardous{background:var(--hazard);}
+
+  /* Animation is the add-on: kept smaller than the data section above */
+  .eagle-box{width:100%;max-width:480px;background:var(--panel);border-radius:14px;padding:10px;margin-top:14px;display:flex;flex-direction:column;align-items:center;box-shadow:0 2px 8px rgba(0,0,0,0.06);}
+  .eagle-box .eagle-caption{font-size:12px;color:var(--sub);margin-top:4px;}
+  .eagle-svg{width:100px;height:100px;display:none;}
+  .eagle-svg.show{display:block;}
+
+  @keyframes flapHappy{0%,100%{transform:rotate(0deg);}50%{transform:rotate(-20deg);}}
+  @keyframes bobHappy{0%,100%{transform:translateY(0);}50%{transform:translateY(-5px);}}
+  @keyframes blinkHappy{0%,92%,100%{transform:scaleY(1);}96%{transform:scaleY(0.1);}}
+  .eagle-safe .wing-l,.eagle-safe .wing-r{animation:flapHappy 1.1s ease-in-out infinite;transform-origin:center;}
+  .eagle-safe .body-g{animation:bobHappy 1.7s ease-in-out infinite;}
+  .eagle-safe .eye-l,.eagle-safe .eye-r{animation:blinkHappy 3.5s ease-in-out infinite;transform-origin:center;}
+
+  @keyframes droop{0%,100%{transform:translateY(0) rotate(0deg);}50%{transform:translateY(3px) rotate(1deg);}}
+  @keyframes wingSag{0%,100%{transform:rotate(18deg);}50%{transform:rotate(24deg);}}
+  .eagle-unsafe .wing-l{animation:wingSag 2.4s ease-in-out infinite;transform-origin:center;}
+  .eagle-unsafe .wing-r{animation:wingSag 2.4s ease-in-out infinite reverse;transform-origin:center;}
+  .eagle-unsafe .body-g{animation:droop 2.6s ease-in-out infinite;}
+
+  @keyframes rage{0%,100%{transform:translate(0,0) rotate(0deg);}25%{transform:translate(-4px,0) rotate(-3deg);}75%{transform:translate(4px,0) rotate(3deg);}}
+  @keyframes flapAngry{0%,100%{transform:rotate(-30deg);}50%{transform:rotate(30deg);}}
+  @keyframes steam{0%{opacity:0;transform:translateY(0);}50%{opacity:1;}100%{opacity:0;transform:translateY(-12px);}}
+  .eagle-hazard .body-g{animation:rage 0.3s infinite;}
+  .eagle-hazard .wing-l,.eagle-hazard .wing-r{animation:flapAngry 0.5s ease-in-out infinite;transform-origin:center;}
+  .eagle-hazard .steam{animation:steam 0.9s ease-in infinite;}
+  .eagle-hazard .steam.s2{animation-delay:0.3s;}
+  .eagle-hazard .steam.s3{animation-delay:0.6s;}
+
+  /* ---------- Thresholds ---------- */
+  #thresholds table{width:100%;max-width:480px;border-collapse:collapse;background:var(--panel);border-radius:14px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,0.06);}
+  #thresholds th,#thresholds td{padding:10px;text-align:left;font-size:13px;border-bottom:1px solid #e6e9eb;}
+  #thresholds th{background:var(--blue);color:#fff;}
+  .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;}
+  .d-safe{background:var(--safe);} .d-unsafe{background:var(--unsafe);} .d-hazard{background:var(--hazard);}
+  #thresholds p{max-width:480px;color:var(--sub);font-size:13px;line-height:1.5;}
+  .last-seen{width:100%;max-width:480px;text-align:center;font-size:12px;color:var(--sub);margin:-4px 0 10px;}
+  .hist{width:100%;max-width:480px;background:var(--panel);border-radius:14px;padding:12px;margin-top:14px;box-shadow:0 2px 8px rgba(0,0,0,0.06);}
+  .hist h3{margin:0 0 8px;font-size:14px;color:var(--ink);display:flex;justify-content:space-between;align-items:center;}
+  .rng button{border:1px solid var(--blue);background:transparent;color:var(--blue-dark);border-radius:12px;padding:3px 10px;font-size:12px;margin-left:4px;cursor:pointer;}
+  .rng button.on{background:var(--blue);color:#fff;}
+  #chart{width:100%;height:auto;display:block;}
+  .hist .note{font-size:11px;color:var(--sub);margin-top:6px;}
+</style>
+</head>
+<body>
+
+  <!-- ===== COVER ===== -->
+  <div id="cover" class="screen active">
+    <svg class="cloud" width="140" height="90" style="top:20px;left:-20px;" viewBox="0 0 140 90"><ellipse cx="60" cy="55" rx="55" ry="30" fill="#bcd7e6"/><ellipse cx="100" cy="45" rx="35" ry="24" fill="#bcd7e6"/></svg>
+    <svg class="cloud" width="120" height="80" style="bottom:30px;right:-10px;" viewBox="0 0 120 80"><ellipse cx="60" cy="45" rx="48" ry="26" fill="#cfe4ef"/></svg>
+
+    <!-- AG logo: cloud backdrop containing the whole mark, eagle perched on the G's crossbar -->
+    <svg class="cover-icon" viewBox="0 0 240 160">
+      <!-- cloud backdrop -->
+      <g class="logo-cloud">
+        <ellipse cx="55" cy="115" rx="45" ry="36" fill="#eaf3f8"/>
+        <ellipse cx="185" cy="115" rx="45" ry="36" fill="#eaf3f8"/>
+        <ellipse cx="90" cy="80" rx="55" ry="48" fill="#eaf3f8"/>
+        <ellipse cx="150" cy="80" rx="55" ry="48" fill="#eaf3f8"/>
+        <rect x="35" y="95" width="170" height="60" rx="30" fill="#eaf3f8"/>
+      </g>
+
+      <!-- A -->
+      <polygon points="55,140 90,55 97,55 125,140 111,140 103,118 79,118 72,140" fill="var(--blue-dark)"/>
+      <rect x="80" y="103" width="20" height="9" fill="var(--blue-dark)"/>
+
+      <!-- G -->
+      <path d="M198 110 A34 34 0 1 1 163 74" stroke="var(--orange)" stroke-width="13" fill="none" stroke-linecap="round"/>
+      <rect x="163" y="98" width="28" height="13" fill="var(--orange)"/>
+
+      <!-- branch poking out from where the G's curve meets its crossbar -->
+      <path d="M191,104 Q208,98 226,94" stroke="#7a5233" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M202,100 L197,91" stroke="#7a5233" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <path d="M214,97 L220,88" stroke="#7a5233" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+
+      <!-- eagle perched on the branch tip. Positioning lives on the outer <g>;
+           the bob animation only touches the inner <g> so it can't wipe out
+           the perch position (that was the earlier bug). -->
+      <g transform="translate(212,78)">
+        <g class="logo-eagle">
+          <!-- tail (white, behind body) -->
+          <polygon points="9,16 20,12 20,21" fill="#f5f4ef"/>
+          <!-- brown body -->
+          <ellipse cx="0" cy="7" rx="10" ry="14" fill="#7a5233"/>
+          <!-- folded wing detail -->
+          <path d="M-8,-1 Q-3,9 -7,18" stroke="#5c3d26" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+          <!-- white head -->
+          <circle cx="-7" cy="-7" r="7" fill="#f7f6f1"/>
+          <!-- eye -->
+          <circle cx="-9" cy="-8" r="1.3" fill="#22262b"/>
+          <!-- hooked beak -->
+          <polygon points="-13,-5 -13,-9 -18,-6" fill="#e8a33d"/>
+          <!-- talons gripping the branch -->
+          <line x1="-3" y1="20" x2="-3" y2="24" stroke="#4a4a48" stroke-width="1.8"/>
+          <line x1="3" y1="20" x2="3" y2="24" stroke="#4a4a48" stroke-width="1.8"/>
+        </g>
+      </g>
+    </svg>
+
+    <h1>AirGuard</h1>
+    <div class="slogan">Real air, real numbers &mdash; readings you can actually trust.</div>
+
+    <button class="btn btn-orange" onclick="nav('readings')">View Readings</button>
+    <button class="btn btn-outline" onclick="nav('thresholds')">View Thresholds</button>
+  </div>
+
+  <!-- ===== READINGS ===== -->
+  <div id="readings" class="screen">
+    <div class="top-bar">
+      <button class="back-btn" onclick="nav('cover')">&#8592;</button>
+      <h2>Live Readings</h2>
+      <div style="width:40px;"></div>
+    </div>
+
+    <div id="banner" class="status-banner status-Safe">Loading...</div>
+    <div class="last-seen" id="lastSeen">&nbsp;</div>
+
+    <!-- CPCB AQI, calculated from PM2.5 + PM10 sub-indices (worst wins) -->
+    <div class="aqi-hero">
+      <div class="aqi-num" id="aqiNum">--</div>
+      <div class="aqi-meta">
+        <div class="aqi-cat" id="aqiCat">--</div>
+        <div class="aqi-sub" id="aqiSub">PM2.5 / PM10 sub-index</div>
+        <div class="aqi-sub" id="aqi24">24-h AQI: --</div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card"><span class="tag" id="pm25Tag"></span><div class="label">PM2.5 (ug/m3)</div><div class="value" id="pm2_5">--</div></div>
+      <div class="card"><span class="tag" id="pm10Tag"></span><div class="label">PM10 (ug/m3)</div><div class="value" id="pm10">--</div></div>
+      <div class="card"><div class="label">PM1.0 (ug/m3)</div><div class="value" id="pm1_0">--</div></div>
+      <div class="card"><span class="tag" id="gasTag"></span><div class="label">Gas (ohm)</div><div class="value" id="gas">--</div></div>
+      <div class="card"><div class="label">Temperature</div><div class="value" id="temp">--</div></div>
+      <div class="card"><div class="label">Humidity</div><div class="value" id="hum">--</div></div>
+      <div class="card"><div class="label">Pressure (hPa)</div><div class="value" id="pres">--</div></div>
+    </div>
+
+    <div class="eagle-box">
+      <svg class="eagle-svg eagle-safe" id="eagleSafe" viewBox="0 0 140 140">
+        <g class="body-g">
+          <polygon class="wing-l" points="6,90 34,60 34,120" fill="#2f9e44"/>
+          <polygon class="wing-r" points="134,90 106,60 106,120" fill="#2f9e44"/>
+          <ellipse cx="70" cy="86" rx="42" ry="46" fill="#5a6b52"/>
+          <ellipse cx="70" cy="52" rx="30" ry="26" fill="#f5f4ef"/>
+          <circle class="eye-l" cx="58" cy="48" r="8" fill="#fff"/><circle class="eye-r" cx="82" cy="48" r="8" fill="#fff"/>
+          <circle cx="58" cy="48" r="3.5" fill="#22331f"/><circle cx="82" cy="48" r="3.5" fill="#22331f"/>
+          <polygon points="62,58 78,58 70,72" fill="var(--orange)"/>
+        </g>
+      </svg>
+
+      <svg class="eagle-svg eagle-unsafe" id="eagleUnsafe" viewBox="0 0 140 140">
+        <g class="body-g">
+          <polygon class="wing-l" points="8,96 34,66 34,124" fill="#a9781f"/>
+          <polygon class="wing-r" points="132,96 106,66 106,124" fill="#a9781f"/>
+          <ellipse cx="70" cy="88" rx="42" ry="46" fill="#8a7a4a"/>
+          <ellipse cx="70" cy="54" rx="30" ry="26" fill="#e8e4d6"/>
+          <circle cx="58" cy="52" r="7" fill="#fff"/><circle cx="82" cy="52" r="7" fill="#fff"/>
+          <circle cx="58" cy="55" r="3" fill="#3a2b12"/><circle cx="82" cy="55" r="3" fill="#3a2b12"/>
+          <polygon points="62,60 78,60 70,74" fill="var(--orange-dark)"/>
+        </g>
+      </svg>
+
+      <svg class="eagle-svg eagle-hazard" id="eagleHazard" viewBox="0 0 140 140">
+        <line class="steam" x1="45" y1="20" x2="40" y2="5" stroke="#e05252" stroke-width="3" stroke-linecap="round"/>
+        <line class="steam s2" x1="70" y1="16" x2="70" y2="0" stroke="#e05252" stroke-width="3" stroke-linecap="round"/>
+        <line class="steam s3" x1="95" y1="20" x2="100" y2="5" stroke="#e05252" stroke-width="3" stroke-linecap="round"/>
+        <g class="body-g">
+          <polygon class="wing-l" points="4,94 34,62 34,126" fill="#8f1f1f"/>
+          <polygon class="wing-r" points="136,94 106,62 106,126" fill="#8f1f1f"/>
+          <ellipse cx="70" cy="88" rx="43" ry="46" fill="#a13636"/>
+          <ellipse cx="70" cy="54" rx="30" ry="26" fill="#e8d4d4"/>
+          <circle cx="58" cy="52" r="7" fill="#fff"/><circle cx="82" cy="52" r="7" fill="#fff"/>
+          <circle cx="58" cy="52" r="3" fill="#2b0000"/><circle cx="82" cy="52" r="3" fill="#2b0000"/>
+          <path d="M48 42 L66 48" stroke="#2b0000" stroke-width="4" stroke-linecap="round"/>
+          <path d="M92 42 L74 48" stroke="#2b0000" stroke-width="4" stroke-linecap="round"/>
+          <polygon points="60,60 80,60 70,76" fill="#7a1c1c"/>
+        </g>
+      </svg>
+      <div class="eagle-caption" id="eagleCaption">Reading air quality...</div>
+    </div>
+
+    <div class="hist">
+      <h3><span>AQI history</span>
+        <span class="rng"><button data-h="6">6 h</button><button data-h="24" class="on">24 h</button><button data-h="168">7 d</button></span>
+      </h3>
+      <svg id="chart" viewBox="0 0 480 210" role="img" aria-label="AQI history chart"></svg>
+      <div class="note">15-minute averages. Background bands: green = Safe (0-100), yellow = Unsafe (101-300), red = Hazardous (301+).</div>
+    </div>
+  </div>
+
+  <!-- ===== THRESHOLDS ===== -->
+  <div id="thresholds" class="screen">
+    <div class="top-bar">
+      <button class="back-btn" onclick="nav('cover')">&#8592;</button>
+      <h2>Thresholds</h2>
+      <div style="width:40px;"></div>
+    </div>
+
+    <p>AirGuard follows the <b>CPCB National Air Quality Index (India)</b>. Each pollutant gets a sub-index from 0&ndash;500 using the official breakpoint table and the formula <i>I = (I<sub>hi</sub> &minus; I<sub>lo</sub>) / (C<sub>hi</sub> &minus; C<sub>lo</sub>) &times; (C &minus; C<sub>lo</sub>) + I<sub>lo</sub></i>. The overall AQI is the <b>worst</b> sub-index (PM2.5 or PM10), as CPCB specifies.</p>
+
+    <table>
+      <tr><th>AQI</th><th>CPCB category</th><th>PM2.5 (ug/m3)</th><th>PM10 (ug/m3)</th><th>AirGuard alert</th></tr>
+      <tr><td>0-50</td><td>Good</td><td>0 - 30</td><td>0 - 50</td><td><span class="dot d-safe"></span>Safe</td></tr>
+      <tr><td>51-100</td><td>Satisfactory</td><td>31 - 60</td><td>51 - 100</td><td><span class="dot d-safe"></span>Safe</td></tr>
+      <tr><td>101-200</td><td>Moderate</td><td>61 - 90</td><td>101 - 250</td><td><span class="dot d-unsafe"></span>Unsafe</td></tr>
+      <tr><td>201-300</td><td>Poor</td><td>91 - 120</td><td>251 - 350</td><td><span class="dot d-unsafe"></span>Unsafe</td></tr>
+      <tr><td>301-400</td><td>Very Poor</td><td>121 - 250</td><td>351 - 430</td><td><span class="dot d-hazard"></span>Hazardous</td></tr>
+      <tr><td>401-500</td><td>Severe</td><td>250+</td><td>430+</td><td><span class="dot d-hazard"></span>Hazardous</td></tr>
+    </table>
+
+    <p><b>Live AQI</b> (large number, ring and buzzer) uses a 10-minute rolling average of the PM readings, so one puff of dust doesn't trigger an alarm. <b>24-h AQI</b> is the official CPCB averaging period; it is marked * until the device has 16 hours of data.</p>
+    <p>Ring LED: green = Safe, yellow = Unsafe, red = Hazardous (grey/purple while warming up or if the PM sensor stops responding). Unsafe: 3 short beeps. Hazardous: 30 short beeps. The alarm only sounds when the status changes.</p>
+    <p>BME688 gas resistance is <b>not</b> a CPCB pollutant, so it is shown for information only and does not change the AQI or the alerts. Reference: gas &ge; 50,000 ohm clean, 20,000&ndash;50,000 moderate, &lt; 20,000 poor.</p>
+  </div>
+
+<script>
+function nav(id){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+function aqiCatClass(cat){ return 'aqi-' + String(cat).replace(/\s+/g,'-'); }
+
+const OFFLINE_AFTER_S = 120;   // device pushes every 30 s; 2 min of silence = offline
+const lvl = a => a <= 100 ? 'Safe' : (a <= 300 ? 'Unsafe' : 'Hazardous');
+const gasLvl = g => g == null ? '' : (g >= 50000 ? 'Safe' : (g >= 20000 ? 'Unsafe' : 'Hazardous'));
+
+function mapRow(r){
+  const have = r.have_data === true;
+  return {
+    haveData: have, bmeOK: r.temp !== null && r.temp !== undefined,
+    status: r.status || 'Offline',
+    pm1_0: r.pm1, pm2_5: r.pm25, pm10: r.pm10,
+    temp: r.temp, hum: r.hum, pres: r.pres,
+    gas: r.gas == null ? null : Math.round(r.gas),
+    aqi: r.aqi, aqiCategory: r.aqi_cat || '--', aqiPM25: r.aqi_pm25, aqiPM10: r.aqi_pm10,
+    pm25Level: have && r.aqi_pm25 != null ? lvl(r.aqi_pm25) : '',
+    pm10Level: have && r.aqi_pm10 != null ? lvl(r.aqi_pm10) : '',
+    gasLevel: have ? gasLvl(r.gas) : '',
+    aqi24: r.aqi24 == null ? -1 : r.aqi24, aqi24Valid: r.aqi24_valid === true, hours: r.hours || 0
+  };
+}
+
+function ago(s){
+  if (s < 90) return Math.round(s) + ' s ago';
+  if (s < 5400) return Math.round(s/60) + ' min ago';
+  if (s < 172800) return Math.round(s/3600) + ' h ago';
+  return Math.round(s/86400) + ' days ago';
+}
+
+async function refresh(){
+  const banner = document.getElementById('banner');
+  try{
+    const res = await fetch('/api/latest', {cache:'no-store'});
+    const row = await res.json();
+    if(!row || row.error){
+      banner.textContent = row ? 'Database not reachable' : 'No data yet - waiting for the AirGuard device';
+      banner.className = 'status-banner status-Offline';
+      return;
+    }
+    const d = mapRow(row);
+    const age = (Date.now() - new Date(row.created_at).getTime()) / 1000;
+    const stale = age > OFFLINE_AFTER_S;
+
+    const f = (v,dp)=> d.haveData && v != null ? Number(v).toFixed(dp) : '--';
+    const g = (v,dp)=> d.bmeOK && v != null ? Number(v).toFixed(dp) : '--';
+    document.getElementById('pm1_0').textContent = f(d.pm1_0,1);
+    document.getElementById('pm2_5').textContent = f(d.pm2_5,1);
+    document.getElementById('pm10').textContent  = f(d.pm10,1);
+    document.getElementById('temp').textContent  = d.bmeOK ? g(d.temp,1) + ' C' : '--';
+    document.getElementById('hum').textContent   = d.bmeOK ? g(d.hum,1) + ' %' : '--';
+    document.getElementById('pres').textContent  = g(d.pres,1);
+    document.getElementById('gas').textContent   = d.bmeOK && d.gas != null ? d.gas : '--';
+
+    const num = document.getElementById('aqiNum'), cat = document.getElementById('aqiCat');
+    if(d.haveData && d.aqi != null){
+      num.textContent = d.aqi;
+      num.className = 'aqi-num ' + aqiCatClass(d.aqiCategory);
+      cat.textContent = d.aqiCategory;
+      cat.className = 'aqi-cat ' + aqiCatClass(d.aqiCategory);
+      document.getElementById('aqiSub').innerHTML = 'PM2.5: ' + Number(d.pm2_5).toFixed(1) + ' ug/m3 (AQI ' + d.aqiPM25 + ')<br>PM10: ' + Number(d.pm10).toFixed(1) + ' ug/m3 (AQI ' + d.aqiPM10 + ')';
+    } else {
+      num.textContent = '--'; num.className = 'aqi-num';
+      cat.textContent = '--'; cat.className = 'aqi-cat';
+      document.getElementById('aqiSub').textContent = 'PM2.5 / PM10 sub-index';
+    }
+    document.getElementById('aqi24').textContent = d.aqi24 >= 0
+      ? '24-h AQI: ' + d.aqi24 + (d.aqi24Valid ? '' : ' *  (' + d.hours + ' h of data, CPCB needs 16)')
+      : '24-h AQI: collecting data';
+
+    setTag('pm25Tag', d.pm25Level);
+    setTag('pm10Tag', d.pm10Level);
+    setTag('gasTag',  d.gasLevel);
+
+    let txt, cls = d.status;
+    if(stale){ txt = 'AirGuard offline - last update ' + ago(age); cls = 'Offline'; }
+    else if(d.status === 'Warming') txt = 'Sensor warming up (about 30 s)...';
+    else if(d.status === 'Offline') txt = 'PM sensor not responding - check wiring';
+    else txt = 'Air Quality: ' + d.status;
+    banner.textContent = txt;
+    banner.className = 'status-banner status-' + cls;
+    document.getElementById('lastSeen').textContent = 'Updated ' + ago(age) + ' · PM values and AQI are 10-minute averages · gas is information only';
+
+    ['eagleSafe','eagleUnsafe','eagleHazard'].forEach(id=>document.getElementById(id).classList.remove('show'));
+    const capt = document.getElementById('eagleCaption');
+    if(stale){ capt.textContent = 'Waiting for the device to come back online...'; }
+    else if(d.status === 'Safe'){ document.getElementById('eagleSafe').classList.add('show'); capt.textContent='All clear - happy eagle!'; }
+    else if(d.status === 'Unsafe'){ document.getElementById('eagleUnsafe').classList.add('show'); capt.textContent='Air quality dipping - eagle is not thrilled.'; }
+    else if(d.status === 'Hazardous'){ document.getElementById('eagleHazard').classList.add('show'); capt.textContent='Hazardous! The eagle is furious.'; }
+    else { capt.textContent = 'Waiting for the sensor...'; }
+  }catch(e){
+    banner.textContent = 'Cannot reach the server';
+    banner.className = 'status-banner status-Offline';
+  }
+}
+
+function setTag(elId, level){
+  const el = document.getElementById(elId);
+  el.textContent = level;
+  el.className = level ? 'tag tag-' + level : 'tag';
+}
+
+// ---------- history chart ----------
+let histHours = 24;
+async function loadHistory(){
+  try{
+    const r = await fetch('/api/history?hours=' + histHours, {cache:'no-store'});
+    const rows = await r.json();
+    drawChart(Array.isArray(rows) ? rows : [], histHours);
+  }catch(e){ drawChart([], histHours); }
+}
+function drawChart(rows, hours){
+  const svg = document.getElementById('chart');
+  const W=480, H=210, L=36, R=8, T=10, B=24, pw=W-L-R, ph=H-T-B;
+  const now = Date.now(), t0 = now - hours*3600e3;
+  const pts = rows.filter(r => r.aqi_avg != null).map(r => ({t:new Date(r.t).getTime(), v:r.aqi_avg}));
+  const vmax = Math.max(150, ...pts.map(p=>p.v)) * 1.1;
+  const y = v => T + ph - (Math.min(v, vmax)/vmax)*ph;
+  const x = t => L + ((t - t0)/(now - t0))*pw;
+  let o = '';
+  [[0,100,'#2f9e44'],[100,300,'#e8a33d'],[300,500,'#e05252']].forEach(([a,b,c])=>{
+    if(a < vmax){ const y1 = y(Math.min(b,vmax)), y2 = y(a);
+      o += `<rect x="${L}" y="${y1}" width="${pw}" height="${y2-y1}" fill="${c}" opacity="0.13"/>`; }
+  });
+  [0,100,300,500].filter(v=>v<=vmax).forEach(v=>{
+    o += `<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="#9aa4ad" stroke-width="0.5" stroke-dasharray="3 3"/>`;
+    o += `<text x="${L-5}" y="${y(v)+4}" text-anchor="end" font-size="10" fill="#6b7480">${v}</text>`;
+  });
+  const lab = hours >= 48 ? Math.round(hours/24) + ' d ago' : hours + ' h ago';
+  o += `<text x="${L}" y="${H-6}" font-size="10" fill="#6b7480">${lab}</text>`;
+  o += `<text x="${W-R}" y="${H-6}" text-anchor="end" font-size="10" fill="#6b7480">now</text>`;
+  if(pts.length === 0){
+    o += `<text x="${W/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="#6b7480">No data in this range yet</text>`;
+  } else {
+    let d = '', prev = null;
+    pts.forEach(p=>{
+      d += (prev === null || p.t - prev > 45*60e3 ? 'M' : 'L') + x(p.t).toFixed(1) + ' ' + y(p.v).toFixed(1) + ' ';
+      prev = p.t;
+    });
+    o += `<path d="${d}" fill="none" stroke="#3d7fab" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const last = pts[pts.length-1];
+    o += `<circle cx="${x(last.t)}" cy="${y(last.v)}" r="3.5" fill="#d97757"/>`;
+  }
+  svg.innerHTML = o;
+}
+document.querySelectorAll('.rng button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.querySelectorAll('.rng button').forEach(x=>x.classList.remove('on'));
+    b.classList.add('on'); histHours = parseInt(b.dataset.h, 10); loadHistory();
+  });
+});
+
+refresh(); loadHistory();
+setInterval(refresh, 10000);
+setInterval(loadHistory, 60000);
+</script>
+</body>
+</html>
